@@ -17,6 +17,7 @@ import { Candidate, Role, User, ApplicationSettings, AssessmentItem, TahfizRubri
 import { compressImageFile, compressSignatureFile, DEFAULT_TANDATANGAN_PENGETUA, DEFAULT_TANDATANGAN_PENGARAH } from '../../lib/imageUtils';
 import { normalizeCandidateDaerahNegeri } from '../../lib/poskodMalaysia';
 import { EQabulLogoIcon, EQabulBrand } from '../brand/EQabulBrand';
+import { downloadBorangCandidatesPDF, downloadSenaraiCalonPDF } from '../../lib/pdfGenerator';
 
 function SignaturePadModal({ title = 'Tandatangan Digital', onSave, onClose }: { title?: string; onSave: (dataUrl: string) => void; onClose: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -2002,6 +2003,8 @@ function AnalisisKemasukan({ candidates }: { candidates: any[] }) {
   const terima = ditawarkan.filter(c => c.maklumBalasTawaran === 'TERIMA');
   const terimaL = terima.filter(c => c.jantina?.toUpperCase() === 'LELAKI').length;
   const terimaP = terima.filter(c => c.jantina?.toUpperCase() === 'PEREMPUAN').length;
+  const tahfizMaxAnalisis = settings.tahfizItems?.reduce((a, b) => a + Number(b.weight || 0), 0) || 100;
+  const akademikMaxAnalisis = settings.akademikItems?.reduce((a, b) => a + Number(b.weight || 0), 0) || 40;
 
   const tolak = ditawarkan.filter(c => c.maklumBalasTawaran === 'TOLAK');
   const tolakL = tolak.filter(c => c.jantina?.toUpperCase() === 'LELAKI').length;
@@ -2025,7 +2028,7 @@ function AnalisisKemasukan({ candidates }: { candidates: any[] }) {
     acc[n][d].jumlah++;
     if (c.statusTemuduga === 'LAYAK') acc[n][d].layak++;
     if (c.statusTawaran === 'BERJAYA') acc[n][d].tawaran++;
-    if (c.maklumBalasTawaran === 'TERIMA') acc[n][d].terima++;
+    if (c.statusTawaran === 'BERJAYA' && c.maklumBalasTawaran === 'TERIMA') acc[n][d].terima++;
     return acc;
   }, {} as Record<string, Record<string, { jumlah: number; layak: number; tawaran: number; terima: number }>>);
 
@@ -2157,6 +2160,45 @@ function AnalisisKemasukan({ candidates }: { candidates: any[] }) {
                   <div className="text-emerald-600 font-bold mb-1.5 uppercase tracking-wide text-xs">Tawaran Diterima</div>
                   <div className="text-4xl font-extrabold text-emerald-600 mb-1">{terima.length}</div>
                   <div className="text-emerald-600/80 text-xs font-semibold">(L: {terimaL} / P: {terimaP})</div>
+                  {terima.length > 0 && (
+                    <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => exportCandidatesCategoryCSV(terima, 'Senarai_Murid_Terima_Tawaran_Ditawarkan', tahfizMaxAnalisis, akademikMaxAnalisis)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold shadow-xs transition cursor-pointer"
+                        title="Muat turun Excel/CSV semua murid yang ditawarkan dan menerima tawaran"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Excel / CSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadSenaraiCalonPDF(terima, {
+                            title: 'SENARAI MURID MENERIMA TAWARAN KEMASUKAN (YANG DITAWARKAN SAHAJA)',
+                            filename: `Senarai_Murid_Terima_Tawaran_${terima.length}_Calon.pdf`,
+                            sesiKemasukan: settings.sesiKemasukan,
+                            tahfizMax: tahfizMaxAnalisis,
+                            akademikMax: akademikMaxAnalisis,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-extrabold shadow-xs transition cursor-pointer"
+                        title="Muat turun terus fail PDF Senarai Murid Terima Tawaran"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        Senarai PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => downloadBorangCandidatesPDF(terima, 'Murid Terima Tawaran (Ditawarkan)', 'Borang_Murid_Terima_Tawaran')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-extrabold shadow-xs transition cursor-pointer"
+                        title="Muat turun terus fail PDF Borang Permohonan bagi semua murid yang menerima tawaran"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-emerald-700" />
+                        Borang PDF
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm text-center flex flex-col justify-center items-center">
                   <div className="text-slate-600 font-bold mb-1.5 uppercase tracking-wide text-xs">Tawaran Ditolak</div>
@@ -2307,22 +2349,48 @@ export function exportCandidatesCategoryCSV(
     "No. Kad Pengenalan",
     "Nama Calon",
     "Jantina",
+    "No. Sijil Kelahiran",
     "Tarikh Lahir",
     "Tempat Lahir",
-    "Sekolah Asal",
+    "Alamat Rumah 1",
+    "Alamat Rumah 2",
+    "Poskod",
     "Daerah",
     "Negeri",
+    "Sekolah Asal",
+    "Nama Bapa / Penjaga",
     "No. KP Bapa",
-    "Nama Bapa",
+    "Warganegara Bapa",
     "Pekerjaan Bapa",
     "No. Tel Bapa",
-    "No. KP Ibu",
+    "Alamat Bapa 1",
+    "Alamat Bapa 2",
+    "Poskod Bapa",
+    "Daerah Bapa",
+    "Negeri Bapa",
     "Nama Ibu",
+    "No. KP Ibu",
+    "Warganegara Ibu",
     "Pekerjaan Ibu",
     "No. Tel Ibu",
-    "Gred UPKK Al-Quran",
-    "Gred UPKK Bahasa Arab",
-    "Gred UPKK Jawi & Khat",
+    "Alamat Ibu 1",
+    "Alamat Ibu 2",
+    "Poskod Ibu",
+    "Daerah Ibu",
+    "Negeri Ibu",
+    "PBD Bahasa Melayu",
+    "PBD Bahasa Inggeris",
+    "PBD Matematik",
+    "PBD Sains",
+    "UPKK Al-Quran",
+    "UPKK Akidah",
+    "UPKK Sirah",
+    "UPKK Adab",
+    "UPKK Jawi & Khat",
+    "UPKK Bahasa Arab",
+    "UPKK Ibadah",
+    "UPKK PCHI",
+    "UPKK Amali Solat",
     "Status Temuduga",
     "Markah Tahfiz",
     `Tahfiz Max (${tahfizMax})`,
@@ -2344,27 +2412,54 @@ export function exportCandidatesCategoryCSV(
     const a = Number(c.markahAkademik?.jumlah || 0);
     const total = t + a;
     const pct = jumlahMax > 0 ? ((total / jumlahMax) * 100).toFixed(1) + '%' : '0%';
+    const norm = normalizeCandidateDaerahNegeri(c);
     return [
       i + 1,
-      c.ic || '',
+      c.ic ? `'${c.ic}` : '',
       c.name || '',
       c.jantina || '',
+      c.noSijilLahir || '',
       c.tarikhLahir || '',
       c.tempatLahir || '',
+      c.alamat1 || '',
+      c.alamat2 || '',
+      c.poskod ? `'${c.poskod}` : '',
+      norm.daerah !== 'TIADA MAKLUMAT' ? norm.daerah : (c.daerah || ''),
+      norm.negeri !== 'TIADA MAKLUMAT' ? norm.negeri : (c.negeri || ''),
       c.namaSekolahRendah || '',
-      c.daerah || '',
-      c.negeri || '',
-      c.icBapa || '',
       c.namaBapa || '',
+      c.icBapa ? `'${c.icBapa}` : '',
+      c.warganegaraBapa || '',
       c.pekerjaanBapa || '',
-      c.telefonBapa || '',
-      c.icIbu || '',
+      c.telefonBapa ? `'${c.telefonBapa}` : '',
+      c.alamatBapa1 || '',
+      c.alamatBapa2 || '',
+      c.poskodBapa ? `'${c.poskodBapa}` : '',
+      c.daerahBapa || '',
+      c.negeriBapa || '',
       c.namaIbu || '',
+      c.icIbu ? `'${c.icIbu}` : '',
+      c.warganegaraIbu || '',
       c.pekerjaanIbu || '',
-      c.telefonIbu || '',
+      c.telefonIbu ? `'${c.telefonIbu}` : '',
+      c.alamatIbu1 || '',
+      c.alamatIbu2 || '',
+      c.poskodIbu ? `'${c.poskodIbu}` : '',
+      c.daerahIbu || '',
+      c.negeriIbu || '',
+      c.pbd?.bm || '',
+      c.pbd?.bi || '',
+      c.pbd?.matematik || '',
+      c.pbd?.sains || '',
       c.upkk?.alquran || '',
-      c.upkk?.bahasaarab || '',
+      c.upkk?.akidah || '',
+      c.upkk?.sirah || '',
+      c.upkk?.adab || '',
       c.upkk?.jawikhat || '',
+      c.upkk?.bahasaarab || '',
+      c.upkk?.ibadah || '',
+      c.upkk?.penghayatancarahidupislam || '',
+      c.upkk?.amalisolat || '',
       c.statusTemuduga || 'MENUNGGU',
       c.markahTahfiz?.jumlah !== undefined ? c.markahTahfiz.jumlah : 'Belum Dinilai',
       tahfizMax,
@@ -2388,6 +2483,7 @@ export function exportCandidatesCategoryCSV(
 function PentadbirView({ readOnly = false }: { readOnly?: boolean }) {
   const [printCandidate, setPrintCandidate] = useState<Candidate | null>(null);
   const [printPukalBorang, setPrintPukalBorang] = useState<boolean>(false);
+  const [printPukalTerima, setPrintPukalTerima] = useState<boolean>(false);
   const [showPrintSenarai, setShowPrintSenarai] = useState<boolean>(false);
   const [isCsvSuccess, setIsCsvSuccess] = useState<boolean>(false);
   const [editCandidate, setEditCandidate] = useState<Candidate | null>(null);
@@ -2480,9 +2576,9 @@ function PentadbirView({ readOnly = false }: { readOnly?: boolean }) {
   } else if (filter === 'GAGAL') {
     baseCandidates = candidates.filter(c => c.statusTawaran === 'GAGAL');
   } else if (filter === 'TERIMA') {
-    baseCandidates = candidates.filter(c => c.maklumBalasTawaran === 'TERIMA');
+    baseCandidates = candidates.filter(c => c.statusTawaran === 'BERJAYA' && c.maklumBalasTawaran === 'TERIMA');
   } else if (filter === 'TOLAK') {
-    baseCandidates = candidates.filter(c => c.maklumBalasTawaran === 'TOLAK');
+    baseCandidates = candidates.filter(c => c.statusTawaran === 'BERJAYA' && c.maklumBalasTawaran === 'TOLAK');
   } else if (filter === 'TERBATAL') {
     baseCandidates = candidates.filter(c => c.statusTawaran === 'BERJAYA' && (c.maklumBalasTawaran === 'TERBATAL' || (!c.maklumBalasTawaran && isOfferExpired(c, settings))));
   } else if (filter === 'BELUM_RESPON') {
@@ -2676,8 +2772,11 @@ function PentadbirView({ readOnly = false }: { readOnly?: boolean }) {
     setTimeout(() => setIsCsvSuccess(false), 3000);
   };
 
+  const allTerimaTawaranCandidates = candidates.filter(c => c.statusTawaran === 'BERJAYA' && c.maklumBalasTawaran === 'TERIMA');
+
   if (printCandidate) return <BorangCetakPDF candidate={printCandidate} onClose={() => setPrintCandidate(null)} />;
   if (printPukalBorang) return <BorangPukalCetakPDF candidates={baseCandidates} onClose={() => setPrintPukalBorang(false)} />;
+  if (printPukalTerima) return <BorangPukalCetakPDF candidates={allTerimaTawaranCandidates} titlePrefix="Murid Terima Tawaran (Yang Ditawarkan)" onClose={() => setPrintPukalTerima(false)} />;
   if (showPrintSenarai) {
     return (
       <SenaraiKeputusanCetakPDF
@@ -2718,29 +2817,82 @@ function PentadbirView({ readOnly = false }: { readOnly?: boolean }) {
          </div>
 
          <div className="flex flex-wrap items-center gap-2.5">
+           <button
+             type="button"
+             onClick={() => exportCandidatesCategoryCSV(allTerimaTawaranCandidates, 'Senarai_Murid_Terima_Tawaran_Ditawarkan', tahfizMax, akademikMax)}
+             className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white px-3.5 py-2.5 rounded-xl font-bold transition-all shadow-sm text-xs sm:text-sm cursor-pointer ring-2 ring-emerald-200"
+             title="Muat turun fail Excel/CSV bagi semua murid yang ditawarkan dan menerima tawaran"
+           >
+             <Download className="w-4 h-4" />
+             <span>Excel Terima Tawaran ({allTerimaTawaranCandidates.length})</span>
+           </button>
+           <button
+             type="button"
+             onClick={() =>
+               downloadSenaraiCalonPDF(allTerimaTawaranCandidates, {
+                 title: 'SENARAI MURID MENERIMA TAWARAN KEMASUKAN (YANG DITAWARKAN SAHAJA)',
+                 filename: `Senarai_Murid_Terima_Tawaran_${allTerimaTawaranCandidates.length}_Calon.pdf`,
+                 sesiKemasukan: settings.sesiKemasukan,
+                 tahfizMax,
+                 akademikMax,
+               })
+             }
+             className="flex items-center gap-2 bg-teal-700 hover:bg-teal-800 text-white px-3.5 py-2.5 rounded-xl font-bold transition-all shadow-sm text-xs sm:text-sm cursor-pointer"
+             title="Muat turun terus fail PDF Senarai Jadual semua murid yang ditawarkan dan menerima tawaran"
+           >
+             <Download className="w-4 h-4" />
+             <span>Senarai PDF Terima Tawaran ({allTerimaTawaranCandidates.length})</span>
+           </button>
+           <button
+             type="button"
+             onClick={() => {
+               downloadBorangCandidatesPDF(allTerimaTawaranCandidates, 'Murid Terima Tawaran (Ditawarkan)', 'Borang_Murid_Terima_Tawaran');
+               setPrintPukalTerima(true);
+             }}
+             className="flex items-center gap-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 px-3.5 py-2.5 rounded-xl font-bold transition-all shadow-xs text-xs sm:text-sm cursor-pointer"
+             title="Muat turun terus fail PDF Borang Permohonan bagi semua murid yang ditawarkan dan menerima tawaran"
+           >
+             <FileText className="w-4 h-4 text-emerald-700" />
+             <span>Borang PDF Terima Tawaran ({allTerimaTawaranCandidates.length})</span>
+           </button>
            <button 
              type="button"
-             onClick={() => setPrintPukalBorang(true)}
+             onClick={() => {
+               downloadBorangCandidatesPDF(baseCandidates, `Tapisan_${filter}`, `Borang_Pukal_${filter}`);
+               setPrintPukalBorang(true);
+             }}
              className="flex items-center gap-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3.5 py-2.5 rounded-xl font-bold transition-all shadow-xs text-xs sm:text-sm cursor-pointer"
-             title="Cetak / Muat turun PDF borang permohonan secara pukal mengikut tapisan semasa"
+             title="Muat turun PDF borang permohonan secara pukal mengikut tapisan semasa"
            >
              <FileText className="w-4 h-4 text-rose-600" />
              PDF Borang Pukal ({baseCandidates.length})
            </button>
            <button 
              type="button"
-             onClick={() => setShowPrintSenarai(true)}
+             onClick={() => {
+               downloadSenaraiCalonPDF(
+                 sortedItems.map(i => i.candidate),
+                 {
+                   title: `SENARAI KEPUTUSAN TEMUDUGA & TAWARAN (${filter})`,
+                   filename: `Senarai_Keputusan_${filter}_${genderFilter}_${sortedItems.length}_Calon.pdf`,
+                   sesiKemasukan: settings.sesiKemasukan,
+                   tahfizMax,
+                   akademikMax,
+                 }
+               );
+               setShowPrintSenarai(true);
+             }}
              className="flex items-center gap-2 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 border border-slate-200 hover:border-slate-300 px-4 py-2.5 rounded-xl font-bold transition-all shadow-xs text-xs sm:text-sm cursor-pointer"
-             title="Cetak senarai keputusan ini atau simpan PDF rasmi"
+             title="Muat turun terus PDF atau cetak senarai keputusan ini"
            >
              <Printer className="w-4 h-4 text-emerald-600" />
-             Cetak Senarai Markah
+             PDF / Cetak Senarai Markah
            </button>
            <button 
              type="button"
              onClick={handleDownloadExcel}
              className="flex items-center gap-2 bg-slate-800 hover:bg-slate-900 active:bg-slate-950 text-white px-4 py-2.5 rounded-xl font-bold transition-all shadow-sm text-xs sm:text-sm cursor-pointer"
-             title="Muat turun data keputusan dalam format fail CSV / Excel"
+             title="Muat turun data keputusan mengikut tapisan semasa dalam format fail CSV / Excel"
            >
              {isCsvSuccess ? (
                <>
@@ -2750,7 +2902,7 @@ function PentadbirView({ readOnly = false }: { readOnly?: boolean }) {
              ) : (
                <>
                  <Download className="w-4 h-4" />
-                 <span>Muat Turun CSV</span>
+                 <span>Muat Turun CSV Tapisan</span>
                </>
              )}
            </button>
@@ -2937,8 +3089,8 @@ function PentadbirView({ readOnly = false }: { readOnly?: boolean }) {
                  <option value="BERJAYA">Ditawarkan ({candidates.filter(c => c.statusTawaran === 'BERJAYA').length})</option>
                  <option value="DALAM_PERTIMBANGAN">Dalam Proses Penilaian ({candidates.filter(c => c.statusTawaran === 'DALAM_PERTIMBANGAN' || (!c.statusTawaran && c.statusTemuduga === 'LAYAK')).length})</option>
                  <option value="GAGAL">Tidak Berjaya ({candidates.filter(c => c.statusTawaran === 'GAGAL').length})</option>
-                 <option value="TERIMA">Tawaran Diterima ({candidates.filter(c => c.maklumBalasTawaran === 'TERIMA').length})</option>
-                 <option value="TOLAK">Tolak Tawaran ({candidates.filter(c => c.maklumBalasTawaran === 'TOLAK').length})</option>
+                 <option value="TERIMA">Tawaran Diterima ({candidates.filter(c => c.statusTawaran === 'BERJAYA' && c.maklumBalasTawaran === 'TERIMA').length})</option>
+                 <option value="TOLAK">Tolak Tawaran ({candidates.filter(c => c.statusTawaran === 'BERJAYA' && c.maklumBalasTawaran === 'TOLAK').length})</option>
                  <option value="TERBATAL">Tawaran Terbatal ({candidates.filter(c => c.statusTawaran === 'BERJAYA' && (c.maklumBalasTawaran === 'TERBATAL' || (!c.maklumBalasTawaran && isOfferExpired(c, settings)))).length})</option>
                  <option value="BELUM_RESPON">Belum Respons ({candidates.filter(c => c.statusTawaran === 'BERJAYA' && !c.maklumBalasTawaran && !isOfferExpired(c, settings)).length})</option>
                  <option value="MENUNGGU">Menunggu Saringan ({candidates.filter(c => c.statusTemuduga === 'MENUNGGU' || !c.statusTemuduga).length})</option>
@@ -3452,18 +3604,19 @@ function PentadbirPortal({ onOpenChangePassword }: { onOpenChangePassword?: (u: 
   const jumlahMax = tahfizMax + akademikMax;
 
   // 4 Kategori Utama Mengikut Keperluan Pentadbir
+  // PENTING: Terima Tawaran hanya mengambil murid yang DITAWARKAN oleh sekolah (statusTawaran === 'BERJAYA') DAN telah menerima tawaran (maklumBalasTawaran === 'TERIMA')
   const semuaPemohon = candidates;
   const layakTemudugaList = candidates.filter(c => c.statusTemuduga === 'LAYAK');
   const tidakLayakList = candidates.filter(c => c.statusTemuduga !== 'LAYAK');
   const dapatTawaranList = candidates.filter(c => c.statusTawaran === 'BERJAYA');
-  const terimaTawaranList = candidates.filter(c => c.maklumBalasTawaran === 'TERIMA');
+  const terimaTawaranList = candidates.filter(c => c.statusTawaran === 'BERJAYA' && c.maklumBalasTawaran === 'TERIMA');
   const tolakBelumResponList = candidates.filter(c => c.statusTawaran === 'BERJAYA' && c.maklumBalasTawaran !== 'TERIMA');
 
   const filteredList = candidates.filter(c => {
     if (statusFilter === 'LAYAK' && c.statusTemuduga !== 'LAYAK') return false;
     if (statusFilter === 'TIDAK_LAYAK' && c.statusTemuduga === 'LAYAK') return false;
     if (statusFilter === 'DAPAT_TAWARAN' && c.statusTawaran !== 'BERJAYA') return false;
-    if (statusFilter === 'TERIMA_TAWARAN' && c.maklumBalasTawaran !== 'TERIMA') return false;
+    if (statusFilter === 'TERIMA_TAWARAN' && !(c.statusTawaran === 'BERJAYA' && c.maklumBalasTawaran === 'TERIMA')) return false;
     if (statusFilter === 'TOLAK_TAWARAN' && !(c.statusTawaran === 'BERJAYA' && c.maklumBalasTawaran !== 'TERIMA')) return false;
 
     if (!searchQuery.trim()) return true;
@@ -3622,11 +3775,14 @@ function PentadbirPortal({ onOpenChangePassword }: { onOpenChangePassword?: (u: 
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPukalPrintData({ list: semuaPemohon, title: 'Semua Pemohon' })}
+                    onClick={() => {
+                      downloadBorangCandidatesPDF(semuaPemohon, 'Semua Pemohon', 'Borang_Semua_Pemohon');
+                      setPukalPrintData({ list: semuaPemohon, title: 'Semua Pemohon' });
+                    }}
                     className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold border border-slate-200 transition cursor-pointer"
-                    title="Cetak / Simpan PDF Borang Pukal Semua Pemohon"
+                    title="Muat turun terus fail PDF Borang Pukal Semua Pemohon"
                   >
-                    <Printer className="w-3.5 h-3.5 text-slate-600" />
+                    <Download className="w-3.5 h-3.5 text-slate-600" />
                     Borang PDF
                   </button>
                 </div>
@@ -3659,11 +3815,14 @@ function PentadbirPortal({ onOpenChangePassword }: { onOpenChangePassword?: (u: 
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPukalPrintData({ list: layakTemudugaList, title: 'Calon Layak Temuduga' })}
+                    onClick={() => {
+                      downloadBorangCandidatesPDF(layakTemudugaList, 'Calon Layak Temuduga', 'Borang_Calon_Layak_Temuduga');
+                      setPukalPrintData({ list: layakTemudugaList, title: 'Calon Layak Temuduga' });
+                    }}
                     className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-800 text-[11px] font-bold border border-purple-200 transition cursor-pointer"
-                    title="Cetak / Simpan PDF Borang Pukal Calon Layak Temuduga"
+                    title="Muat turun terus fail PDF Borang Pukal Calon Layak Temuduga"
                   >
-                    <Printer className="w-3.5 h-3.5 text-purple-600" />
+                    <Download className="w-3.5 h-3.5 text-purple-600" />
                     Borang PDF
                   </button>
                 </div>
@@ -3696,21 +3855,24 @@ function PentadbirPortal({ onOpenChangePassword }: { onOpenChangePassword?: (u: 
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPukalPrintData({ list: dapatTawaranList, title: 'Calon Dapat Tawaran' })}
+                    onClick={() => {
+                      downloadBorangCandidatesPDF(dapatTawaranList, 'Calon Dapat Tawaran', 'Borang_Calon_Dapat_Tawaran');
+                      setPukalPrintData({ list: dapatTawaranList, title: 'Calon Dapat Tawaran' });
+                    }}
                     className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 text-[11px] font-bold border border-blue-200 transition cursor-pointer"
-                    title="Cetak / Simpan PDF Borang Pukal Calon Dapat Tawaran"
+                    title="Muat turun terus fail PDF Borang Pukal Calon Dapat Tawaran"
                   >
-                    <Printer className="w-3.5 h-3.5 text-blue-600" />
+                    <Download className="w-3.5 h-3.5 text-blue-600" />
                     Borang PDF
                   </button>
                 </div>
               </div>
 
-              {/* Kategori 4: Senarai Calon Terima Tawaran */}
-              <div className="bg-white rounded-xl p-4 border border-emerald-200 shadow-2xs flex flex-col justify-between gap-3">
+              {/* Kategori 4: Senarai Murid Terima Tawaran (Yang Ditawarkan Sahaja) */}
+              <div className="bg-white rounded-xl p-4 border-2 border-emerald-300 shadow-2xs flex flex-col justify-between gap-3 ring-2 ring-emerald-100">
                 <div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700">4. Terima Tawaran</span>
+                    <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700">4. Terima Tawaran (Ditawarkan)</span>
                     <button
                       type="button"
                       onClick={() => { setStatusFilter('TERIMA_TAWARAN'); setCurrentPage(1); }}
@@ -3719,25 +3881,48 @@ function PentadbirPortal({ onOpenChangePassword }: { onOpenChangePassword?: (u: 
                       Lihat Senarai →
                     </button>
                   </div>
-                  <div className="text-2xl font-black text-emerald-700 mt-1">{terimaTawaranList.length} <span className="text-xs font-bold text-emerald-400">Calon</span></div>
+                  <div className="text-2xl font-black text-emerald-700 mt-1">{terimaTawaranList.length} <span className="text-xs font-bold text-emerald-500">Murid</span></div>
+                  <p className="text-[10px] text-emerald-700/80 font-semibold mt-0.5">
+                    Hanya murid yang ditawarkan &amp; telah menerima tawaran
+                  </p>
                 </div>
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-emerald-100">
+                <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-emerald-100">
                   <button
                     type="button"
-                    onClick={() => exportCandidatesCategoryCSV(terimaTawaranList, 'Senarai_Calon_Terima_Tawaran', tahfizMax, akademikMax)}
-                    className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition cursor-pointer"
-                    title="Muat turun CSV/Excel Calon Terima Tawaran"
+                    onClick={() => exportCandidatesCategoryCSV(terimaTawaranList, 'Senarai_Murid_Terima_Tawaran_Ditawarkan', tahfizMax, akademikMax)}
+                    className="flex items-center justify-center gap-1 px-2 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-bold transition cursor-pointer"
+                    title="Muat turun CSV/Excel semua murid yang ditawarkan dan menerima tawaran"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    Excel / CSV
+                    <Download className="w-3 h-3 shrink-0" />
+                    Excel/CSV
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPukalPrintData({ list: terimaTawaranList, title: 'Calon Terima Tawaran' })}
-                    className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold border border-emerald-200 transition cursor-pointer"
-                    title="Cetak / Simpan PDF Borang Pukal Calon Terima Tawaran"
+                    onClick={() =>
+                      downloadSenaraiCalonPDF(terimaTawaranList, {
+                        title: 'SENARAI MURID MENERIMA TAWARAN KEMASUKAN (YANG DITAWARKAN SAHAJA)',
+                        filename: `Senarai_Murid_Terima_Tawaran_${terimaTawaranList.length}_Calon.pdf`,
+                        sesiKemasukan: settings.sesiKemasukan,
+                        tahfizMax,
+                        akademikMax,
+                      })
+                    }
+                    className="flex items-center justify-center gap-1 px-2 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[10.5px] font-bold transition cursor-pointer"
+                    title="Muat turun terus fail PDF Senarai Jadual Murid Terima Tawaran"
                   >
-                    <Printer className="w-3.5 h-3.5 text-emerald-600" />
+                    <Download className="w-3 h-3 shrink-0" />
+                    Senarai PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadBorangCandidatesPDF(terimaTawaranList, 'Murid Terima Tawaran (Ditawarkan)', 'Borang_Murid_Terima_Tawaran');
+                      setPukalPrintData({ list: terimaTawaranList, title: 'Murid Terima Tawaran (Ditawarkan)' });
+                    }}
+                    className="flex items-center justify-center gap-1 px-2 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[10.5px] font-bold border border-emerald-200 transition cursor-pointer"
+                    title="Muat turun terus fail PDF Borang Pukal Murid Terima Tawaran"
+                  >
+                    <Download className="w-3 h-3 text-emerald-600 shrink-0" />
                     Borang PDF
                   </button>
                 </div>
@@ -3998,9 +4183,16 @@ function PentadbirPortal({ onOpenChangePassword }: { onOpenChangePassword?: (u: 
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setPrintCandidate(c)}
+                                onClick={() => {
+                                  downloadBorangCandidatesPDF(
+                                    [c],
+                                    c.name,
+                                    `Borang_Permohonan_${(c.name || 'Calon').replace(/[^a-zA-Z0-9]/g, '_')}_${c.ic || ''}.pdf`
+                                  );
+                                  setPrintCandidate(c);
+                                }}
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 transition cursor-pointer"
-                                title="Cetak / Muat Turun PDF Borang Pemohon"
+                                title="Muat Turun Fail PDF (.pdf) & Pratonton Borang Pemohon"
                               >
                                 <FileText className="w-3.5 h-3.5" />
                                 Borang PDF
@@ -4084,21 +4276,26 @@ function SuperAdminView({ onOpenChangePassword }: { onOpenChangePassword?: (u: U
   const [printCandidate, setPrintCandidate] = useState<Candidate | null>(null);
   const [printPukalBorang, setPrintPukalBorang] = useState<boolean>(false);
   const [printPukalLayak, setPrintPukalLayak] = useState<boolean>(false);
+  const [printPukalTerima, setPrintPukalTerima] = useState<boolean>(false);
   const [editCandidate, setEditCandidate] = useState<Candidate | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [detailCandidate, setDetailCandidate] = useState<Candidate | null>(null);
   const [signaturePadTarget, setSignaturePadTarget] = useState<'PENGETUA' | 'PENGARAH' | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'SEMUA' | 'LAYAK' | 'TIDAK_LAYAK'>('SEMUA');
+  const [statusFilter, setStatusFilter] = useState<'SEMUA' | 'LAYAK' | 'TIDAK_LAYAK' | 'DAPAT_TAWARAN' | 'TERIMA_TAWARAN'>('SEMUA');
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
 
   const layakCandidates = candidates.filter(c => c.statusTemuduga === 'LAYAK');
   const tidakLayakCandidates = candidates.filter(c => c.statusTemuduga === 'TIDAK_LAYAK');
+  const dapatTawaranCandidates = candidates.filter(c => c.statusTawaran === 'BERJAYA');
+  const terimaTawaranCandidates = candidates.filter(c => c.statusTawaran === 'BERJAYA' && c.maklumBalasTawaran === 'TERIMA');
 
   const filteredPermohonan = candidates.filter(c => {
      if (statusFilter === 'LAYAK' && c.statusTemuduga !== 'LAYAK') return false;
      if (statusFilter === 'TIDAK_LAYAK' && c.statusTemuduga !== 'TIDAK_LAYAK') return false;
+     if (statusFilter === 'DAPAT_TAWARAN' && c.statusTawaran !== 'BERJAYA') return false;
+     if (statusFilter === 'TERIMA_TAWARAN' && !(c.statusTawaran === 'BERJAYA' && c.maklumBalasTawaran === 'TERIMA')) return false;
 
      if (!searchQuery.trim()) return true;
      const searchLower = searchQuery.toLowerCase().trim();
@@ -4427,6 +4624,7 @@ function SuperAdminView({ onOpenChangePassword }: { onOpenChangePassword?: (u: U
 
   if (printCandidate) return <BorangCetakPDF candidate={printCandidate} onClose={() => setPrintCandidate(null)} />;
   if (printPukalLayak) return <BorangPukalCetakPDF candidates={layakCandidates} onClose={() => setPrintPukalLayak(false)} titlePrefix="Calon Layak Temuduga" />;
+  if (printPukalTerima) return <BorangPukalCetakPDF candidates={terimaTawaranCandidates} onClose={() => setPrintPukalTerima(false)} titlePrefix="Calon Terima Tawaran Kemasukan" />;
   if (printPukalBorang) return <BorangPukalCetakPDF candidates={filteredPermohonan} onClose={() => setPrintPukalBorang(false)} />;
 
   return (
@@ -5960,6 +6158,30 @@ function SuperAdminView({ onOpenChangePassword }: { onOpenChangePassword?: (u: U
                      <span className={`w-2 h-2 rounded-full ${statusFilter === 'TIDAK_LAYAK' ? 'bg-white' : 'bg-rose-600'}`}></span>
                      Tidak Layak ({tidakLayakCandidates.length})
                    </button>
+                   <button
+                     type="button"
+                     onClick={() => { setStatusFilter('DAPAT_TAWARAN'); setCurrentPage(1); }}
+                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                       statusFilter === 'DAPAT_TAWARAN' 
+                         ? 'bg-blue-600 text-white shadow-xs' 
+                         : 'text-blue-700 hover:text-blue-900'
+                     }`}
+                   >
+                     <span className={`w-2 h-2 rounded-full ${statusFilter === 'DAPAT_TAWARAN' ? 'bg-white' : 'bg-blue-600'}`}></span>
+                     Dapat Tawaran ({dapatTawaranCandidates.length})
+                   </button>
+                   <button
+                     type="button"
+                     onClick={() => { setStatusFilter('TERIMA_TAWARAN'); setCurrentPage(1); }}
+                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                       statusFilter === 'TERIMA_TAWARAN' 
+                         ? 'bg-emerald-600 text-white shadow-xs' 
+                         : 'text-emerald-700 hover:text-emerald-900'
+                     }`}
+                   >
+                     <span className={`w-2 h-2 rounded-full ${statusFilter === 'TERIMA_TAWARAN' ? 'bg-white' : 'bg-emerald-600'}`}></span>
+                     Terima Tawaran ({terimaTawaranCandidates.length})
+                   </button>
                 </div>
              </div>
              
@@ -5981,20 +6203,39 @@ function SuperAdminView({ onOpenChangePassword }: { onOpenChangePassword?: (u: U
                     
                     <button 
                       type="button"
-                      onClick={() => setPrintPukalBorang(true)}
-                      className="flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-900 text-white px-3.5 py-2.5 rounded-xl font-bold transition-all shadow-sm text-xs sm:text-sm whitespace-nowrap"
-                      title={statusFilter === 'LAYAK' ? 'Cetak borang calon layak sahaja' : 'Cetak borang'}
+                      onClick={() => {
+                        downloadBorangCandidatesPDF(
+                          filteredPermohonan,
+                          statusFilter === 'TERIMA_TAWARAN'
+                            ? 'Borang Permohonan Calon Terima Tawaran (Ditawarkan Sekolah)'
+                            : statusFilter === 'DAPAT_TAWARAN'
+                            ? 'Borang Permohonan Calon Dapat Tawaran'
+                            : statusFilter === 'LAYAK'
+                            ? 'Borang Permohonan Calon Layak Temuduga'
+                            : 'Borang Permohonan Calon'
+                        );
+                        setPrintPukalBorang(true);
+                      }}
+                      className="flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-900 text-white px-3.5 py-2.5 rounded-xl font-bold transition-all shadow-sm text-xs sm:text-sm whitespace-nowrap cursor-pointer"
+                      title="Muat turun fail PDF (.pdf) borang permohonan mengikut tapisan semasa"
                     >
                       <Printer className="w-4 h-4" />
-                      Cetak Pukal {statusFilter === 'LAYAK' ? '(Layak)' : ''}
+                      Muat Turun / Cetak Pukal ({filteredPermohonan.length})
                     </button>
                     
                     {/* Butang PDF Borang Permohonan Calon Layak Temuduga */}
                     <button 
                       type="button"
-                      onClick={() => setPrintPukalLayak(true)}
-                      className="flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white px-4 py-2.5 rounded-xl font-bold transition-all shadow-sm text-xs sm:text-sm whitespace-nowrap ring-2 ring-rose-300"
-                      title="Buka pratonton dan simpan semua borang permohonan calon layak temuduga dalam format PDF"
+                      onClick={() => {
+                        downloadBorangCandidatesPDF(
+                          layakCandidates,
+                          'Borang Permohonan Calon Layak Temuduga',
+                          `Borang_Permohonan_Calon_Layak_Temuduga_${new Date().toISOString().slice(0, 10)}.pdf`
+                        );
+                        setPrintPukalLayak(true);
+                      }}
+                      className="flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white px-4 py-2.5 rounded-xl font-bold transition-all shadow-sm text-xs sm:text-sm whitespace-nowrap ring-2 ring-rose-300 cursor-pointer"
+                      title="Muat turun terus fail PDF (.pdf) semua borang permohonan calon layak temuduga"
                     >
                       <FileText className="w-4 h-4" />
                       PDF Borang Calon Layak ({layakCandidates.length})
@@ -6014,23 +6255,60 @@ function SuperAdminView({ onOpenChangePassword }: { onOpenChangePassword?: (u: U
                     {/* Butang Muat Turun Calon Dapat Tawaran (Excel/CSV) */}
                     <button 
                       type="button"
-                      onClick={() => exportCandidatesCategoryCSV(candidates.filter(c => c.statusTawaran === 'BERJAYA'), 'Senarai_Calon_Dapat_Tawaran', tahfizMax, akademikMax)}
+                      onClick={() => exportCandidatesCategoryCSV(dapatTawaranCandidates, 'Senarai_Calon_Dapat_Tawaran', tahfizMax, akademikMax)}
                       className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2.5 rounded-xl font-bold transition-all shadow-sm text-xs sm:text-sm whitespace-nowrap cursor-pointer"
                       title="Muat turun senarai data calon yang Dapat Tawaran ke Excel/CSV"
                     >
                       <Download className="w-4 h-4" />
-                      Dapat Tawaran ({candidates.filter(c => c.statusTawaran === 'BERJAYA').length})
+                      Excel Dapat Tawaran ({dapatTawaranCandidates.length})
                     </button>
 
                     {/* Butang Muat Turun Calon Terima Tawaran (Excel/CSV) */}
                     <button 
                       type="button"
-                      onClick={() => exportCandidatesCategoryCSV(candidates.filter(c => c.maklumBalasTawaran === 'TERIMA'), 'Senarai_Calon_Terima_Tawaran', tahfizMax, akademikMax)}
-                      className="flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-2.5 rounded-xl font-bold transition-all shadow-sm text-xs sm:text-sm whitespace-nowrap cursor-pointer"
-                      title="Muat turun senarai data calon yang Terima Tawaran ke Excel/CSV"
+                      onClick={() => exportCandidatesCategoryCSV(terimaTawaranCandidates, 'Senarai_Calon_Terima_Tawaran_Kemasukan', tahfizMax, akademikMax)}
+                      className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl font-bold transition-all shadow-sm text-xs sm:text-sm whitespace-nowrap ring-2 ring-emerald-300 cursor-pointer"
+                      title="Muat turun maklumat lengkap semua calon yang Ditawarkan oleh Sekolah & Menerima Tawaran Kemasukan ke Excel/CSV"
                     >
                       <Download className="w-4 h-4" />
-                      Terima Tawaran ({candidates.filter(c => c.maklumBalasTawaran === 'TERIMA').length})
+                      Excel Terima Tawaran ({terimaTawaranCandidates.length})
+                    </button>
+
+                    {/* Butang PDF Senarai Calon Terima Tawaran */}
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        downloadSenaraiCalonPDF(terimaTawaranCandidates, {
+                          title: 'SENARAI CALON MENERIMA TAWARAN KEMASUKAN (DITAWARKAN OLEH SEKOLAH)',
+                          subtitle: 'Murid Berstatus Ditawarkan (BERJAYA) & Telah Mengesahkan Penerimaan Tawaran (TERIMA)',
+                          filename: `Senarai_Murid_Terima_Tawaran_Ditawarkan_${new Date().toISOString().slice(0, 10)}.pdf`,
+                          tahfizMax,
+                          akademikMax,
+                        });
+                      }}
+                      className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2.5 rounded-xl font-bold transition-all shadow-sm text-xs sm:text-sm whitespace-nowrap cursor-pointer"
+                      title="Muat turun terus fail PDF (.pdf) jadual senarai murid yang ditawarkan oleh sekolah dan menerima tawaran"
+                    >
+                      <Printer className="w-4 h-4" />
+                      PDF Senarai Terima Tawaran ({terimaTawaranCandidates.length})
+                    </button>
+
+                    {/* Butang PDF Borang Calon Terima Tawaran */}
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        downloadBorangCandidatesPDF(
+                          terimaTawaranCandidates,
+                          'Borang Permohonan Calon Terima Tawaran (Ditawarkan Sekolah)',
+                          `Borang_Lengkap_Murid_Terima_Tawaran_Ditawarkan_${new Date().toISOString().slice(0, 10)}.pdf`
+                        );
+                        setPrintPukalTerima(true);
+                      }}
+                      className="flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-2.5 rounded-xl font-bold transition-all shadow-sm text-xs sm:text-sm whitespace-nowrap cursor-pointer"
+                      title="Muat turun terus fail PDF (.pdf) Borang Permohonan Lengkap bagi semua murid yang ditawarkan oleh sekolah dan menerima tawaran"
+                    >
+                      <FileText className="w-4 h-4" />
+                      PDF Borang Terima Tawaran ({terimaTawaranCandidates.length})
                     </button>
 
                     {/* Butang Muat Turun Semua */}

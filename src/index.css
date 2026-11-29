@@ -1,19 +1,44 @@
 @import "tailwindcss";
 
 @media print {
-  body * {
+  /* Apabila modal cetakan penuh (createPortal pada body) dibuka, sembunyikan #root sepenuhnya supaya tidak mengganggu muka surat cetakan */
+  body:has(> .printable-area) > #root {
+    display: none !important;
+  }
+
+  body > .printable-area {
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: white !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+
+  /* Apabila mencetak komponen dalam halaman (#root) seperti Surat Tawaran atau Surat Panggilan */
+  body:not(:has(> .printable-area)) * {
     visibility: hidden;
   }
-  .printable-area, .printable-area * {
+
+  body:not(:has(> .printable-area)) .printable-area,
+  body:not(:has(> .printable-area)) .printable-area * {
     visibility: visible;
   }
-  .printable-area {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    margin: 0;
-    padding: 0;
-    box-shadow: none;
+
+  body:not(:has(> .printable-area)) .printable-area {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
   }
 }
